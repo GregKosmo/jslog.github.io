@@ -1,0 +1,17 @@
+{
+  "name": "jslog",
+  "private": true,
+  "scripts": {
+    "build": "esbuild src/editor.js --bundle --minify --format=iife --target=es2018 --banner:js=\"/*! Includes CodeMirror and Lezer, MIT License, (C) Marijn Haverbeke and others. https://codemirror.net */\" --outfile=codemirror.js"
+  },
+  "devDependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
+    "@lezer/highlight": "^1.2.5",
+    "esbuild": "^0.28.2"
+  }
+}

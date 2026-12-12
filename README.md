@@ -12,7 +12,8 @@ Since its inception there have been feature additions to make getting and sharin
  - Auto log mode
  - Embedding funcationality
  - Sharing functionality
- - Basic code completion features
+ - Syntax highlighting and code completion
+ - Ctrl/Cmd+Enter to run
  - Dark mode
  - Option saving
  
@@ -24,8 +25,14 @@ Embedding allows you to include a code snippet on your page. Retains boolean and
 
 Sharing creates a shareable link and copies it to your clipboard. On mobile it opens the native OS sharing functionality via the web share API.
 
-Basic code completion features like auto-closing parenthases, brackes, quotes, etc help you write code quicker. Mostly in place to keep the transition between vscode and the app smoother.
+Syntax highlighting, completion suggestions and auto-closing parenthases, brackets, quotes, etc help you write code quicker. Mostly in place to keep the transition between vscode and the app smoother. The editor is [CodeMirror](https://codemirror.net).
 
 Dark mode saves your eyeballs. Based on your OS's theme setting initially, you can override it via the options if you'd like.
 
 Option saving allows you to configure the app to behave how you'd like by default. Always use auto log mode? Save the option and the app will always load in that mode.
+
+## Development
+
+The site is plain static files. The only build step is for the editor: after changing `src/editor.js` or updating CodeMirror, run `npm install` and `npm run build`, then commit the new `codemirror.js`.
+
+When a script or stylesheet changes, bump its `?ver=` in `index.html` and in the file list in `sw.js`.
