@@ -1,11 +1,12 @@
-var CACHE_NAME = 'jslog-cache-v2';
+var CACHE_NAME = 'jslog-cache-v3';
 //Keep the version params in sync with index.html and script.js
 var urlsToCache = [
     '/',
     '/index.html',
-    '/style.css?ver=8',
-    '/darkmode.css?ver=3',
-    '/script.js?ver=16',
+    '/style.css?ver=9',
+    '/darkmode.css?ver=4',
+    '/codemirror.js?ver=1',
+    '/script.js?ver=17',
     '/manifest.json?ver=2',
     '/favicon.ico',
     '/icon-192.png',

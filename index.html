@@ -5,8 +5,8 @@
 		<meta http-equiv='X-UA-Compatible' content='IE=edge'>
 		<title>Js Log</title>
 		<meta name='viewport' content='width=device-width, initial-scale=1'>
-        <link rel="stylesheet" href="style.css?ver=8">
-        <link id="darkModeStylesheet" rel="stylesheet" href="darkmode.css?ver=3" disabled="true">
+        <link rel="stylesheet" href="style.css?ver=9">
+        <link id="darkModeStylesheet" rel="stylesheet" href="darkmode.css?ver=4" disabled="true">
         <link rel="icon" href="favicon.ico">
         <meta name="description" content="Lightweight, fast, mobile friendly environment to test javascript and see its output in a virtual console">
         <link rel="manifest" href="/manifest.json?ver=2">
@@ -74,19 +74,19 @@
         </div>
 
         <form class="codeForm">
-            <label for="javascriptToRun" class="hidden">Code</label>
-            <textarea id="javascriptToRun" class="codeTextarea" placeholder="Enter code here..." spellcheck="false" autocorrect="off" autocapitalize="none"></textarea>
+            <div id="editor" class="editor"></div>
 
             <div class="controls hideOnEmbed">
                 <button onclick="showDialog('options-modal')" type="button">Options</button>
                 <button onclick="embed(); showDialog('embed-modal')" type="button">Embed</button>
                 <button onclick="share()" type="button">Share</button>
-                <button onclick="runJavascript()" type="button" class="primary">Run</button>
+                <button onclick="runJavascript()" type="button" class="primary" title="Ctrl/Cmd+Enter">Run</button>
             </div>
             
             <pre id="javascriptOutput" class="javascriptLog"></pre>
         </form>
     </body>
     
-    <script src='script.js?ver=16'></script>
+    <script src='codemirror.js?ver=1'></script>
+    <script src='script.js?ver=17'></script>
 </html>

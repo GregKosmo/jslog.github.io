@@ -21,9 +21,16 @@ button {
     background-color: #333333;
 }
 
-.codeTextarea {
+.codeTextarea, .editor {
     border: 1px solid #333333
 }
+
+.tok-keyword { color: #d69cf0; }
+.tok-string, .tok-string2 { color: #e9a178; }
+.tok-number, .tok-bool, .tok-atom { color: #b5d99c; }
+.tok-comment { color: #a0b598; }
+.tok-variableName.tok-definition, .tok-propertyName.tok-definition { color: #8ec7ff; }
+.tok-typeName, .tok-className { color: #6fd6c1; }
 
 .error {
     color: #ff3131;

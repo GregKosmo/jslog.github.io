@@ -1,8 +1,4 @@
 /**
- * @type {HTMLTextAreaElement}
- */
-var textarea = document.querySelector('#javascriptToRun');
-/**
  * @type {HTMLPreElement}
  */
 var output = document.querySelector('#javascriptOutput');
@@ -46,11 +42,11 @@ var autoLogMode;
  * @type {boolean}
  */
 var booleanMode;
-/**
- * @type {boolean}
- */
-var insertTextAllowed;
 
+const editor = window.createEditor(document.querySelector('#editor'), {
+    readOnly: Boolean(new URLSearchParams(window.location.search).get('embed')),
+    onRun: () => runJavascript()
+});
 const urlParams = new URLSearchParams(window.location.search);
 const COLOR_MODE_CACHE_KEY = 'colorMode';
 const BOOLEAN_MODE_CACHE_KEY = 'booleanMode';
@@ -59,32 +55,7 @@ const COLOR_MODE_DARK = 'dark';
 const COLOR_MODE_LIGHT = 'light';
 const TRUE_VALUE = 'true';
 const FALSE_VALUE = 'false';
-const TAB_KEY = 'Tab';
-const LEFT_BRACKET = '{';
-const RIGHT_BRACKET = '}';
-const LEFT_PARENTHASES = '(';
-const RIGHT_PARENTHASES = ')';
-const LEFT_SQUARE_BRACKET = '[';
-const RIGHT_SQUARE_BRACKET = ']';
-const SINGLE_QUOTE = "'";
-const DOUBLE_QUOTE = '"';
-const ENTER = 'Enter';
-const BACK_TICK = '`';
 const MAX_LOGGED_ENTRIES = 100;
-
-/**
- * Used to later determine how to auto-close each character
- * @type {Map<string, string>}
- */
-const closingKeyMap = new Map()
-    .set(LEFT_BRACKET, RIGHT_BRACKET)
-    .set(LEFT_PARENTHASES, RIGHT_PARENTHASES)
-    .set(LEFT_SQUARE_BRACKET, RIGHT_SQUARE_BRACKET)
-    .set(SINGLE_QUOTE, SINGLE_QUOTE)
-    .set(DOUBLE_QUOTE, DOUBLE_QUOTE)
-    .set(BACK_TICK, BACK_TICK);
-
-const CLOSING_CHARACTERS = Array.from(closingKeyMap.values());
 
 /**
  * Hides the specified dialog by id
@@ -263,13 +234,14 @@ const virtualConsole = Object.assign(Object.create(window.console), {
 });
 
 /**
- * Runs the javascript provided in the textarea and outputs the result in the virtual console
+ * Runs the javascript provided in the editor and outputs the result in the virtual console
  */
 function runJavascript() {
     resetConsole();
 
-    if(textarea.value) {
-        let body = textarea.value;
+    let body = editor.getValue();
+
+    if(body) {
 
         if(autoLogMode) {
             //Autolog mode automatically logs the result of the evaluated code
@@ -301,6 +273,7 @@ function toggleDarkMode(enabled) {
     }
 
     darkMode.disabled = !enabled;
+    editor.setDark(enabled);
 }
 
 /**
@@ -386,10 +359,10 @@ function decodeCode(param) {
 }
 
 /**
- * Rudimentary "share" functionality which just base64 and uri encodes the code inside the textarea.
+ * Rudimentary "share" functionality which just base64 and uri encodes the code inside the editor.
  */
 async function share() {
-    const urlValue = encodeCode(textarea.value);
+    const urlValue = encodeCode(editor.getValue());
     history.pushState(undefined, 'Js Log', `?e=${urlValue}${booleanMode ? '&boolean=true' : ''}${autoLogMode ? '&autoLog=true' : ''}`);
 
     try {
@@ -427,7 +400,7 @@ async function writeToClipboard(string, successMessage, failMessage) {
  * Sets embed url param so anything UI elements can be hidden
  */
 function embed() {
-    const urlValue = `${location.protocol}//${location.host}${location.pathname === '/' ? '' : location.pathname}?e=${encodeCode(textarea.value)}${booleanMode ? '&boolean=true' : ''}${autoLogMode ? '&autoLog=true' : ''}&embed=true`;
+    const urlValue = `${location.protocol}//${location.host}${location.pathname === '/' ? '' : location.pathname}?e=${encodeCode(editor.getValue())}${booleanMode ? '&boolean=true' : ''}${autoLogMode ? '&autoLog=true' : ''}&embed=true`;
     
     embedTextarea.value = `<iframe src=${urlValue}></iframe>`;
     embedIframe.src = urlValue;
@@ -452,7 +425,6 @@ if(urlParams.get('embed')) {
     document.querySelectorAll('.hideOnEmbed').forEach(element => {
         element.classList.replace('hideOnEmbed', 'hidden');
     });
-    textarea.disabled = true;
 }
 
 //Color mode defaults to light, but in the case of
@@ -487,7 +459,7 @@ window.matchMedia('(prefers-color-scheme: dark)').addListener(event => {
 //Register service worker so the app can be installed and used offline
 if('serviceWorker' in navigator) {
     window.addEventListener('load', function() {
-        navigator.serviceWorker.register('/sw.js?ver=4').then(function(registration) {
+        navigator.serviceWorker.register('/sw.js?ver=5').then(function(registration) {
             console.log('ServiceWorker registration successful with scope: ', registration.scope);
         }, function(err) {
             console.log('ServiceWorker registration failed: ', err);
@@ -500,80 +472,9 @@ resetConsole();
 const encodedParam = new URL(window.location).searchParams.get('e');
 if(encodedParam) {
     try {
-        textarea.value = decodeCode(encodedParam);
+        editor.setValue(decodeCode(encodedParam));
         runJavascript();
     } catch(e) {
         displayApplicationMessage('Error Loading Shared Code');
     }
 }
-
-textarea.addEventListener('keydown', event => {
-    const value = textarea.value;
-    const startIndex = textarea.selectionStart;
-    const endIndex = textarea.selectionEnd;
-
-    //Lazy-load to avoid unnecessary execCommand calls later on
-    if(insertTextAllowed === undefined) {
-        insertTextAllowed = document.execCommand('insertText', false, '');
-    }
-
-    if(insertTextAllowed) {
-        //Automatically jump out of closing characters the next character already is that character
-        if(CLOSING_CHARACTERS.indexOf(event.key) !== -1 && startIndex === endIndex && value.charAt(endIndex) === event.key) {
-            event.preventDefault();
-            textarea.selectionStart = endIndex + 1;
-            return;
-        }
-
-        switch(event.key) {
-            case LEFT_BRACKET:
-            case LEFT_PARENTHASES:
-            case LEFT_SQUARE_BRACKET:
-            case SINGLE_QUOTE:
-            case DOUBLE_QUOTE:
-            case BACK_TICK:
-                //Automatically close opening characters, vscode-esque
-                event.preventDefault();
-                textarea.selectionStart = startIndex;
-                textarea.selectionEnd = startIndex;
-                document.execCommand('insertText', false, event.key);
-                textarea.selectionStart = endIndex + 1;
-                textarea.selectionEnd = endIndex + 1;
-                document.execCommand('insertText', false, closingKeyMap.get(event.key));
-                textarea.selectionStart = startIndex + 1;
-                textarea.selectionEnd = endIndex + 1;
-                break;
-    
-            case TAB_KEY:
-                event.preventDefault();
-    
-                //Auto-leave closing characters
-                if([RIGHT_PARENTHASES, DOUBLE_QUOTE, SINGLE_QUOTE, BACK_TICK, RIGHT_SQUARE_BRACKET].indexOf(value.charAt(endIndex)) !== -1) {
-                    textarea.selectionStart = endIndex + 1;
-                    textarea.selectionEnd = endIndex + 1;
-                } else {
-                    if(event.shiftKey) {
-                        //Remove tab vscode-esque
-                        if(value.charAt(startIndex - 1) === '\t') {
-                            document.execCommand('delete');
-                        }
-                    } else {
-                        //Insert tab at index instead of leaving the input
-                        document.execCommand('insertText', false, '\t');
-                    }
-                }
-                break;
-    
-            case ENTER:
-                //Automatically place functions two lines below with a tab.
-                //TODO Doesn't really work if you're tabbed in more than once
-                if(value.charAt(endIndex) === RIGHT_BRACKET && value.charAt(startIndex - 1) === LEFT_BRACKET) {
-                    event.preventDefault();
-                    document.execCommand('insertText', false , '\n\t\n');
-                    textarea.selectionStart = endIndex + 2;
-                    textarea.selectionEnd = endIndex + 2;
-                }
-                break;
-        }
-    }
-});
