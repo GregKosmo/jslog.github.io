@@ -70,6 +70,7 @@ const SINGLE_QUOTE = "'";
 const DOUBLE_QUOTE = '"';
 const ENTER = 'Enter';
 const BACK_TICK = '`';
+const MAX_LOGGED_ENTRIES = 100;
 
 /**
  * Used to later determine how to auto-close each character
@@ -82,6 +83,8 @@ const closingKeyMap = new Map()
     .set(SINGLE_QUOTE, SINGLE_QUOTE)
     .set(DOUBLE_QUOTE, DOUBLE_QUOTE)
     .set(BACK_TICK, BACK_TICK);
+
+const CLOSING_CHARACTERS = Array.from(closingKeyMap.values());
 
 /**
  * Hides the specified dialog by id
@@ -142,26 +145,122 @@ function resetConsole() {
 }
 
 /**
- * Adds provided message to virtual console
- * @param {string} message 
+ * Turns any logged value into readable text
+ * @param {*} value
+ * @param {number} depth how deeply nested the value is
+ * @param {Set<object>} seen ancestors of the value, to detect circular references
+ * @returns {string}
  */
-function logToConsole(message) {
-    if(output.innerText !== '') {
-        output.innerText += '\n';
+function formatValue(value, depth = 0, seen = new Set()) {
+    if(typeof value === 'string') {
+        //Only quote strings inside other values, the same as the browser console
+        return depth === 0 ? value : JSON.stringify(value);
     }
-	output.innerText += message;
+    if(typeof value === 'bigint') {
+        return `${value}n`;
+    }
+    if(typeof value === 'function') {
+        return `[Function ${value.name || 'anonymous'}]`;
+    }
+    if(value === null || typeof value !== 'object') {
+        return String(value);
+    }
+
+    try {
+        if(value instanceof Error) {
+            return value.stack || String(value);
+        }
+        if(value instanceof Date || value instanceof RegExp || value instanceof Promise) {
+            return String(value);
+        }
+        if(value instanceof Element) {
+            return value.outerHTML;
+        }
+        if(seen.has(value)) {
+            return '[Circular]';
+        }
+
+        const isArray = Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView));
+        if(depth > 4) {
+            return isArray ? '[...]' : '{...}';
+        }
+
+        seen.add(value);
+        const format = item => formatValue(item, depth + 1, seen);
+        let entries;
+        if(value instanceof Map) {
+            entries = Array.from(value, ([key, item]) => `${format(key)} => ${format(item)}`);
+        } else if(value instanceof Set || isArray) {
+            entries = Array.from(value, format);
+        } else {
+            entries = Object.keys(value).map(key => `${key}: ${format(value[key])}`);
+        }
+        seen.delete(value);
+
+        if(entries.length > MAX_LOGGED_ENTRIES) {
+            const hidden = entries.length - MAX_LOGGED_ENTRIES;
+            entries = entries.slice(0, MAX_LOGGED_ENTRIES).concat(`... ${hidden} more`);
+        }
+
+        const name = value.constructor && value.constructor.name;
+        const prefix = name && name !== 'Object' && name !== 'Array' ? `${name} ` : '';
+        const body = entries.join(', ');
+
+        return isArray ? `${prefix}[${body}]` : `${prefix}{${body}}`;
+    } catch(e) {
+        //Some objects, like cross origin windows, can't be inspected
+        return '[Object]';
+    }
+}
+
+/**
+ * Appends a line to the virtual console without touching what's already there
+ * @param {string} text
+ * @param {string} [className]
+ */
+function appendToConsole(text, className) {
+    if(output.hasChildNodes()) {
+        output.appendChild(document.createTextNode('\n'));
+    }
+
+    const line = document.createElement('span');
+    line.textContent = text;
+    if(className) {
+        line.className = className;
+    }
+    output.appendChild(line);
+}
+
+/**
+ * Adds provided values to virtual console
+ * @param {...*} values
+ */
+function logToConsole(...values) {
+    appendToConsole(values.map(value => formatValue(value)).join(' '));
 }
 
 /**
  * Logs the error stack trace to virtual console
- * @param {Error} error 
+ * @param {*} error usually an Error, but anything can be thrown
  */
 function logError(error) {
-    if(output.innerText !== '') {
-        output.innerText += '\n';
-    }
-    output.innerHTML += `<span class="error">${error.message}\n@${error.stack}</span>`;
+    const text = error instanceof Error
+        ? `${error.message}\n@${error.stack}`
+        : formatValue(error);
+    appendToConsole(text, 'error');
 }
+
+/**
+ * The console which the user's code sees. Logging methods write to the virtual console,
+ * everything else falls through to the browser console.
+ */
+const virtualConsole = Object.assign(Object.create(window.console), {
+    log: logToConsole,
+    info: logToConsole,
+    debug: logToConsole,
+    warn: logToConsole,
+    error: (...values) => appendToConsole(values.map(value => formatValue(value)).join(' '), 'error')
+});
 
 /**
  * Runs the javascript provided in the textarea and outputs the result in the virtual console
@@ -170,36 +269,22 @@ function runJavascript() {
     resetConsole();
 
     if(textarea.value) {
-        //This outer try/catch catches compile errors from the eval
+        let body = textarea.value;
+
+        if(autoLogMode) {
+            //Autolog mode automatically logs the result of the evaluated code
+            body = `console.log(${body})`;
+        } else if(booleanMode) {
+            //Boolean mode automatically logs a truthy/falsy result of the evaluated code
+            body = `console.log(${body} ? true : false)`;
+        }
+
+        //Catches both compile errors and runtime errors
         try {
-            var javascriptToRun = textarea.value;
-            //Replace any console logging with our own log method which outputs to the virtual console instead of the browser
-            javascriptToRun = javascriptToRun.split('console.log').join('logToConsole');
-            var script = document.createElement('script');
-            
-            //Wrap in try/catch so runtime errors can be logged
-            script.text = 'try {\n';
-            //Wrap in a function so variable scope is contained to each run of the function
-            script.text += 'function runCode() {\n';
-    
-            if(autoLogMode) {
-                //Autolog mode automatically logs the result of the evaluated code
-                script.text += `logToConsole(${javascriptToRun})`
-            } else if(booleanMode) {
-                //Boolean mode automatically logs a truthy/falsy result of the evaluated code
-                script.text += `logToConsole(${javascriptToRun} ? true : false)`
-            } else {
-                script.text += javascriptToRun;
-            }
-    
-            script.text += '}\n';
-            script.text += 'runCode()';
-            script.text += '\n} catch(e) {\nlogError(e)\n}';
-        
-            eval(script.text);
-            resetConsole();
-            document.body.appendChild(script);
-            document.body.removeChild(script);
+            //The outer function provides the virtual console. The inner one contains
+            //variable scope to each run, and lets the code declare its own "console"
+            const createRunCode = new Function('console', `return function runCode() {\n${body}\n}`);
+            createRunCode(virtualConsole)();
         } catch(e) {
             logError(e);
         }
@@ -273,10 +358,38 @@ function toggleAutoLogMode(enabled) {
 }
 
 /**
+ * Base64 encodes the code as UTF-8 and makes it safe to put in a url
+ * @param {string} code
+ */
+function encodeCode(code) {
+    const bytes = new TextEncoder().encode(code);
+    const binary = Array.from(bytes, byte => String.fromCharCode(byte)).join('');
+    return encodeURIComponent(btoa(binary));
+}
+
+/**
+ * Reverses encodeCode, given the value of the "e" url param
+ * @param {string} param
+ */
+function decodeCode(param) {
+    //Some apps encode links a second time, or turn "%2B" into "+" which is then read as a space
+    const base64 = (param.indexOf('%') === -1 ? param : decodeURIComponent(param)).replace(/ /g, '+');
+    const binary = atob(base64);
+
+    try {
+        const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
+        return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch(e) {
+        //Links shared before UTF-8 support encoded one byte per character
+        return binary;
+    }
+}
+
+/**
  * Rudimentary "share" functionality which just base64 and uri encodes the code inside the textarea.
  */
 async function share() {
-    const urlValue = encodeURIComponent(btoa(textarea.value));
+    const urlValue = encodeCode(textarea.value);
     history.pushState(undefined, 'Js Log', `?e=${urlValue}${booleanMode ? '&boolean=true' : ''}${autoLogMode ? '&autoLog=true' : ''}`);
 
     try {
@@ -314,7 +427,7 @@ async function writeToClipboard(string, successMessage, failMessage) {
  * Sets embed url param so anything UI elements can be hidden
  */
 function embed() {
-    const urlValue = `${location.protocol}//${location.host}${location.pathname === '/' ? '' : location.pathname}?e=${encodeURIComponent(btoa(textarea.value))}${booleanMode ? '&boolean=true' : ''}${autoLogMode ? '&autoLog=true' : ''}&embed=true`;
+    const urlValue = `${location.protocol}//${location.host}${location.pathname === '/' ? '' : location.pathname}?e=${encodeCode(textarea.value)}${booleanMode ? '&boolean=true' : ''}${autoLogMode ? '&autoLog=true' : ''}&embed=true`;
     
     embedTextarea.value = `<iframe src=${urlValue}></iframe>`;
     embedIframe.src = urlValue;
@@ -371,10 +484,10 @@ window.matchMedia('(prefers-color-scheme: dark)').addListener(event => {
     }
 });
 
-//Register service worker pretty much just to get PWA install prompt on android. Not using any functionality of it
+//Register service worker so the app can be installed and used offline
 if('serviceWorker' in navigator) {
     window.addEventListener('load', function() {
-        navigator.serviceWorker.register('/sw.js?ver=3').then(function(registration) {
+        navigator.serviceWorker.register('/sw.js?ver=4').then(function(registration) {
             console.log('ServiceWorker registration successful with scope: ', registration.scope);
         }, function(err) {
             console.log('ServiceWorker registration failed: ', err);
@@ -386,8 +499,12 @@ resetConsole();
 //If there's code provided in the url params, go ahead and run it
 const encodedParam = new URL(window.location).searchParams.get('e');
 if(encodedParam) {
-    textarea.value = decodeURIComponent(atob(encodedParam));
-    runJavascript();
+    try {
+        textarea.value = decodeCode(encodedParam);
+        runJavascript();
+    } catch(e) {
+        displayApplicationMessage('Error Loading Shared Code');
+    }
 }
 
 textarea.addEventListener('keydown', event => {
@@ -401,6 +518,13 @@ textarea.addEventListener('keydown', event => {
     }
 
     if(insertTextAllowed) {
+        //Automatically jump out of closing characters the next character already is that character
+        if(CLOSING_CHARACTERS.indexOf(event.key) !== -1 && startIndex === endIndex && value.charAt(endIndex) === event.key) {
+            event.preventDefault();
+            textarea.selectionStart = endIndex + 1;
+            return;
+        }
+
         switch(event.key) {
             case LEFT_BRACKET:
             case LEFT_PARENTHASES:
@@ -437,18 +561,6 @@ textarea.addEventListener('keydown', event => {
                         //Insert tab at index instead of leaving the input
                         document.execCommand('insertText', false, '\t');
                     }
-                }
-                break;
-    
-            case RIGHT_PARENTHASES:
-            case RIGHT_SQUARE_BRACKET:
-            case SINGLE_QUOTE:
-            case DOUBLE_QUOTE:
-            case BACK_TICK:
-                //Automatically jump out of closing characters the next character already is that character
-                if(startIndex === endIndex && value.charAt(endIndex) === event.key) {
-                    event.preventDefault();
-                    textarea.selectionStart = endIndex + 1;
                 }
                 break;
     

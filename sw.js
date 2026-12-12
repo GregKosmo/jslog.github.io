@@ -1,45 +1,78 @@
-var CACHE_NAME = 'jslog-cache-v1';
-var urlsToCache = [];
+var CACHE_NAME = 'jslog-cache-v2';
+//Keep the version params in sync with index.html and script.js
+var urlsToCache = [
+    '/',
+    '/index.html',
+    '/style.css?ver=8',
+    '/darkmode.css?ver=3',
+    '/script.js?ver=16',
+    '/manifest.json?ver=2',
+    '/favicon.ico',
+    '/icon-192.png',
+    '/icon-512.png'
+];
 
 self.addEventListener('install', function(event) {
-  // Perform install steps
-  event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then(function(cache) {
-        console.log('Opened cache');
-        return cache.addAll(urlsToCache);
-      })
-  );
+    event.waitUntil(
+        caches.open(CACHE_NAME)
+            .then(function(cache) {
+                //Skip the browser's HTTP cache so stale files aren't stored
+                return cache.addAll(urlsToCache.map(function(url) {
+                    return new Request(url, { cache: 'reload' });
+                }));
+            })
+            .then(function() {
+                return self.skipWaiting();
+            })
+    );
 });
 
+self.addEventListener('activate', function(event) {
+    event.waitUntil(
+        caches.keys()
+            .then(function(names) {
+                return Promise.all(names
+                    .filter(function(name) { return name !== CACHE_NAME; })
+                    .map(function(name) { return caches.delete(name); }));
+            })
+            .then(function() {
+                return self.clients.claim();
+            })
+    );
+});
+
+//Network first so that updates show up right away, falling back to the cache when offline
 self.addEventListener('fetch', function(event) {
+    var request = event.request;
+    var url = new URL(request.url);
+
+    //Leave requests made by the user's code alone
+    if(request.method !== 'GET' || url.origin !== self.location.origin) {
+        return;
+    }
+
     event.respondWith(
-        caches.match(event.request).then(function(response) {
-            // Cache hit - return response
-            if (response) {
-                return response;
+        fetch(request).then(function(response) {
+            //Only refresh the files listed above, so shared links don't pile up in the cache
+            if(response.ok && urlsToCache.indexOf(url.pathname + url.search) !== -1) {
+                var responseToCache = response.clone();
+                event.waitUntil(caches.open(CACHE_NAME).then(function(cache) {
+                    return cache.put(request, responseToCache);
+                }));
             }
-            return fetch(event.request).then(
-                function(response) {
-                    // Check if we received a valid response
-                    if(!response || response.status !== 200 || response.type !== 'basic') {
-                        return response;
-                    }
-        
-                    // IMPORTANT: Clone the response. A response is a stream
-                    // and because we want the browser to consume the response
-                    // as well as the cache consuming the response, we need
-                    // to clone it so we have two streams.
-                    // var responseToCache = response.clone();
-        
-                    // caches.open(CACHE_NAME)
-                    //     .then(function(cache) {
-                    //     cache.put(event.request, responseToCache);
-                    //     });
-        
+            return response;
+        }).catch(function(error) {
+            //Every page load is the same page, whatever its url params are
+            var cached = request.mode === 'navigate'
+                ? caches.match('/index.html')
+                : caches.match(request);
+
+            return cached.then(function(response) {
+                if(response) {
                     return response;
                 }
-            );
+                throw error;
+            });
         })
     );
 });
